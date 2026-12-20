@@ -361,3 +361,18 @@ pip install -e ".[webull]"
 Create an App Key and App Secret in Webull (webull.com, account center, OpenAPI management) and put them
 in `.env` as `WEBULL_APP_KEY` and `WEBULL_APP_SECRET`. The first run asks you to approve the login in the
 Webull app. Webull's API has no paper-trading mode, so use dry runs to practise.
+
+## Dashboard (local web page)
+
+```bash
+python -m wickfill web
+```
+
+This opens http://127.0.0.1:8765 in your browser. The page only listens on your own computer. It has four tabs:
+- **Check:** enter tickers and an optional Webull quote. You get the verdict, levels and a 15m candle chart
+  with trigger, target and stop lines.
+- **Ledger:** recent checks and modeled paper positions.
+- **Report:** results for each arm of the paper ledger.
+- **Paper worker:** the paper worker's log.
+
+There is no order button. Press Ctrl+C in the terminal to stop it.

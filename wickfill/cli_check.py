@@ -430,6 +430,13 @@ def cmd_trade(args: argparse.Namespace) -> int:
     return 0 if status == "SENT" else 1
 
 
+def cmd_web(args: argparse.Namespace) -> int:
+    from .web import serve
+
+    serve(_cfg(args), args.port, not args.no_browser)
+    return 0
+
+
 def register(sub: Any) -> None:
     p = sub.add_parser("check", help="15m wick-reclaim check for tickers you picked (read-only, logs to the paper ledger)")
     p.add_argument("tickers", nargs="+")
@@ -457,6 +464,12 @@ def register(sub: Any) -> None:
     p.add_argument("--quote-time")
     p.add_argument("--venue")
     p.set_defaults(func=cmd_trade)
+
+    p = sub.add_parser("web", help="open the local dashboard in your browser (this computer only)")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--config")
+    p.set_defaults(func=cmd_web)
 
     p = sub.add_parser("exit-check", help="grade open provisional paper positions against a fresh quote")
     p.add_argument("--symbol")
