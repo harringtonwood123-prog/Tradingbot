@@ -76,6 +76,9 @@ class DataConfig:
     # and check_bars_delay_minutes: 15 to use it. Leave "" to use `feed`.
     check_bars_feed: str = ""
     check_bars_delay_minutes: int = 0
+    # Alpaca documents consolidated (SIP) quote sizes as shares since 2025-11-03. The IEX
+    # feed's unit is not documented, so the paper feed marks it unknown (quotes rejected).
+    iex_quote_size_unit: str = "unknown"
 
 
 @dataclass
@@ -147,6 +150,8 @@ def validate(cfg: Config) -> None:
     bad = set(cfg.strategy.timeframes) - allowed
     if bad:
         raise ValueError(f"Unsupported timeframes: {sorted(bad)}")
+    if cfg.data.iex_quote_size_unit not in ("unknown", "shares"):
+        raise ValueError("data.iex_quote_size_unit must be 'unknown' or 'shares'")
     if cfg.data.feed not in ("iex", "sip"):
         raise ValueError("data.feed must be 'iex' or 'sip'")
     if not 0 < cfg.risk.risk_pct <= 0.05:

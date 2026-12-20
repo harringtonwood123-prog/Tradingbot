@@ -380,4 +380,7 @@ This opens http://127.0.0.1:8765 in your browser. The page only listens on your 
   (this resets each day). You can also paste a Webull quote, which is used for 2 minutes. Open paper positions
   are graded against the live quote. The ledger only gets a new row when a ticker's state changes.
 
+To feed the paper worker, add one ticker at a time with the price, % change and volume your Webull scanner shows.
+Then run `python -m wickfill.paper_feed` (see examples/PAPER_WORKER.md).
+
 There is no order button. Press Ctrl+C in the terminal to stop it.

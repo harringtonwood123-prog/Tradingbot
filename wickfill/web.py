@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from .config import Config
 from .models import UTC, Bar
-from .sessions import in_window
+from .sessions import ET, in_window
 
 E = html.escape
 
@@ -66,6 +66,16 @@ def _page(title: str, active: str, body: str, script: str = "", nonce: str = "")
 <body><header><b>Wick Fill</b><nav>{nav}</nav></header><main>{body}
 <p class="note">Educational tool only. Not financial advice. Nothing here predicts or promises profit.
 No orders are sent from this page.</p></main>{f'<script nonce="{nonce}">{script}</script>' if script else ''}</body></html>""".encode()
+
+
+def parse_amount(text: str) -> float | None:
+    """'5.2M' -> 5200000, '850K' -> 850000, '32%' -> 32. None if unreadable."""
+    t = text.strip().upper().replace(",", "").rstrip("%")
+    mult = {"K": 1e3, "M": 1e6, "B": 1e9}.get(t[-1:], 1.0)
+    try:
+        return float(t[:-1] if mult != 1.0 else t) * mult
+    except ValueError:
+        return None
 
 
 def chart_svg(bars: list[Bar], tz: ZoneInfo, trigger: float | None, target: float | None, stop: float | None,
@@ -267,6 +277,10 @@ and levels only. Without a quote, a confirmed halt status and clean filings the 
         if not lw.rows:
             return '<div class="card note">Your watchlist is empty. Add tickers from your scanner above.</div>', "Live - Wick Fill"
         now = lw.clock()
+        from .paper_feed import load_candidates
+        enrolled = {c.get("symbol") for c in load_candidates()
+                    if str(c.get("entered_at", ""))[:10] and
+                    datetime.fromisoformat(c["entered_at"]).astimezone(ET).date() == now.astimezone(ET).date()}
         body = []
         for r in lw.rows.values():
             ev = r.ev
@@ -285,7 +299,8 @@ and levels only. Without a quote, a confirmed halt status and clean filings the 
                   f'<button class="sm ghost" title="Remove">&times;</button></form>')
             changed = r.changed_at is not None and (now - r.changed_at) < timedelta(minutes=5)
             verdict = f'<span class="v {r.verdict}">{r.verdict}</span>' if r.verdict else ("error" if r.error else "...")
-            body.append(f'<tr class="{"chg" if changed else ""}"><td><b>{E(r.symbol)}</b></td><td>{verdict}</td>'
+            badge = ' <span class="note" title="Enrolled in the paper worker">paper</span>' if r.symbol in enrolled else ""
+            body.append(f'<tr class="{"chg" if changed else ""}"><td><b>{E(r.symbol)}</b>{badge}</td><td>{verdict}</td>'
                         f'<td>{E((r.state or "").replace("_", " ").title()) or E(r.error)}</td><td>{last}</td><td>{quote}</td>'
                         f'<td>{_fmt(ev.trigger if ev else None)}</td><td>{_fmt(ev.target if ev else None)}</td>'
                         f'<td>{_fmt(ev.stop if ev else None)}</td><td>{_fmt(b.rr if b else None)}</td><td>{halt_btn}</td>'
@@ -311,8 +326,13 @@ and levels only. Without a quote, a confirmed halt status and clean filings the 
         tok = f'<input type="hidden" name="token" value="{self.token}">'
         opts = "".join(f"<option>{E(s)}</option>" for s in self.live.rows)
         forms = f"""<div class="card"><form method="post" action="/live/add">{tok}<div class="row">
-<label>Add tickers to watch<input class="t" name="tickers" placeholder="XHG ABCD" required></label><button>Add</button>
-<span class="note" id="upd">loading...</span></div></form>
+<label>Add tickers to watch<input class="t" name="tickers" placeholder="XHG ABCD" required></label>
+<label>Webull price<input class="n" name="price" inputmode="decimal"></label>
+<label>Webull % change<input class="n" name="change" inputmode="decimal" placeholder="32"></label>
+<label>Webull volume<input class="n" name="volume" placeholder="5.2M"></label><button>Add</button>
+<span class="note" id="upd">loading...</span></div>
+<p class="note">To enroll one ticker in the paper worker, also fill in the price, % change and volume your Webull
+scanner shows, during regular hours. Without those numbers the ticker is only watched here.</p></form>
 <form method="post" action="/live/quote">{tok}<div class="row"><label>Paste a Webull quote for<select name="symbol">{opts}</select></label>
 <label>Bid<input class="n" name="bid" inputmode="decimal"></label><label>Ask<input class="n" name="ask" inputmode="decimal"></label>
 <label>Bid size (shares)<input class="n" name="bid_size" inputmode="numeric"></label><label>Ask size (shares)<input class="n" name="ask_size" inputmode="numeric"></label>
@@ -348,7 +368,16 @@ Candles refresh when a new 15-minute bar closes. This page only updates while it
         lw = self.live
         sym = f.get("symbol", "").upper()
         if path == "/live/add":
-            lw.add(_clean_tickers(f.get("tickers", "").replace(",", " ").split()))
+            syms = _clean_tickers(f.get("tickers", "").replace(",", " ").split())
+            lw.add(syms)
+            nums = [parse_amount(f.get(k, "")) for k in ("price", "change", "volume")]
+            if len(syms) == 1 and all(n is not None and n > 0 for n in nums):
+                from .paper_feed import enroll
+                from .sessions import session_of
+                now = lw.clock()
+                cal, _ = lw.calendar(now)
+                td = cal.get(now.astimezone(ET).date())
+                enroll(syms[0], nums[0], nums[1], nums[2], now, session_of(now, td) if td else None)  # type: ignore[arg-type]
         elif path == "/live/remove":
             lw.remove(sym)
         elif path == "/live/halt":

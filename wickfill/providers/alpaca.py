@@ -81,3 +81,7 @@ class AlpacaData:
         data = self._fetch(f"{self._trading}/v2/calendar",
                            {"start": start.date().isoformat(), "end": end.date().isoformat()}, self._headers)
         return list(data or [])
+
+    def asset(self, symbol: str) -> dict[str, Any]:
+        """Asset record from the trading API (read-only): exchange, status, tradable."""
+        return self._fetch(f"{self._trading}/v2/assets/{symbol}", None, self._headers) or {}

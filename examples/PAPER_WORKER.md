@@ -46,3 +46,29 @@ The broker pilot is **off**, has mock tests only, and is not ready for unattende
 Alpaca supports only eligible limit orders in extended sessions and does not support extended-hours brackets. Do not treat a regular bracket as protecting premarket or after-hours orders. A free Alpaca paper account can provide IEX real-time market data, not a consolidated small-cap scanner. Its paper simulator does not check displayed NBBO size. This is why the broker returns and quote-evidence arms stay separate.
 
 Official sources: [Paper Trading](https://docs.alpaca.markets/us/docs/paper-trading), [Market Data](https://docs.alpaca.markets/us/docs/about-market-data-api), [Equity Orders](https://docs.alpaca.markets/us/docs/orders-at-alpaca), [Calendar](https://docs.alpaca.markets/us/reference/legacycalendar), [Stock mover endpoint](https://docs.alpaca.markets/us/reference/movers-1), [Quote size units](https://docs.alpaca.markets/us/changelog/marketdata-bid-and-ask-size-display-change).
+
+## Live input feed (`paper_feed`)
+
+`python -m wickfill.paper_feed --every-seconds 15` writes `data/paper-feed/current.json` in the snapshot
+format above and replaces the file atomically. Each source is labelled:
+
+| Field | Source | Notes |
+|---|---|---|
+| candidates | Your Webull scanner | You enroll a ticker in the dashboard Live tab with the price, % change and volume Webull shows. Only these rows are tagged `Webull`. Rows from a previous day are dropped. |
+| exchange | Alpaca `/v2/assets` (read-only, paper host) | OTC and unmapped venues stay `UNVERIFIED`, so the pool rejects them. |
+| bars | Alpaca 15Min | Each OHLCV version keeps the time the feed first saw it. Bars are refetched when a new candle closes. |
+| quote | Alpaca latest quote | `size_unit` is `shares` only on the SIP feed, which Alpaca documents as shares since 2025-11-03. IEX is `unknown` unless `data.iex_quote_size_unit` is set to `shares` after you verify it, so the worker rejects IEX quotes by default. |
+| halt | Nasdaq Trader trade-halt RSS | A halt today with no resumption trade time counts as halted. If the feed is down, the value is `unknown`. |
+| filings | SEC EDGAR | `dilution` or `reverse_split` from 424B*, 8-K 3.02 or 8-K 5.03 in the last 30 days. Lookup failure gives `unknown`. |
+
+On Alpaca's free plan the worker logs setups but does not reach a provisional entry, because the IEX quote unit
+is undocumented. Getting entries needs either real-time SIP (a paid plan) or a verified IEX unit.
+
+Run on a supervised trading day (two terminals, Mac):
+
+```sh
+python -m wickfill.paper_feed --every-seconds 15
+python -m wickfill.paper_worker --snapshot data/paper-feed/current.json --every-seconds 15
+```
+
+Shadow only. Add the pilot flags only during the rehearsal described above.

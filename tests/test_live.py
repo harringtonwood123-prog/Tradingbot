@@ -107,3 +107,19 @@ def test_live_http_flow(server):  # noqa: F811
     assert "<script nonce=" in page and "TEST" in page
     j = json.loads(urllib.request.urlopen(base + "/api/live").read())
     assert "TEST" in j["html"] and "<svg" in j["html"]
+
+
+def test_enroll_from_live_tab(server):  # noqa: F811
+    import os
+    from wickfill.paper_feed import load_candidates
+    from wickfill.web import parse_amount
+    assert parse_amount("5.2M") == 5_200_000 and parse_amount("32%") == 32 and parse_amount("x") is None
+    app, base = server
+    app.live._factory = lambda c: QuoteAlpaca(T.PRIOR + T.CASE_A)
+    app.live.clock = lambda: T.AS_OF
+    body = urllib.parse.urlencode({"token": app.token, "tickers": "TEST", "price": "1.20", "change": "20",
+                                   "volume": "2.5M"}).encode()
+    page = urllib.request.urlopen(urllib.request.Request(base + "/live/add", body)).read().decode()
+    rows = load_candidates()
+    assert rows[0]["symbol"] == "TEST" and rows[0]["change"] == 0.2 and rows[0]["volume"] == 2_500_000
+    assert rows[0]["session"] == "regular" and "paper</span>" in page

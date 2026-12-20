@@ -15,7 +15,7 @@ from typing import Any
 
 from .config import Config
 from .models import UTC, Bar
-from .sessions import ET
+from .sessions import ET, new_bar_closed
 from .setup15 import Flags, Quote
 
 
@@ -32,7 +32,8 @@ class CachedData:
     def bars(self, symbol: str, timeframe: str, start: datetime, end: datetime) -> list[Bar]:
         hit = self._bars.get(symbol)
         now = self.clock()
-        if hit and hit[1] <= start and (now - hit[0]).total_seconds() < self.bars_seconds:
+        if hit and hit[1] <= start and (now - hit[0]).total_seconds() < self.bars_seconds \
+                and not new_bar_closed(hit[0], now):
             return [b for b in hit[2] if start <= b.ts < end]
         rows = self.inner.bars(symbol, timeframe, start, end)
         self._bars[symbol] = (now, start, rows)

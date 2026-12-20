@@ -102,3 +102,9 @@ def prior_regular_close(bars: list[Bar], prev: TradingDay | None) -> tuple[float
     if not reg:
         return None
     return reg[-1].close, reg[-1].ts
+
+
+def new_bar_closed(since: datetime, now: datetime) -> bool:
+    """True when a 15-minute boundary lies in (since, now]: a new candle has closed."""
+    step = int(BAR.total_seconds())
+    return int(now.timestamp()) // step > int(since.timestamp()) // step
