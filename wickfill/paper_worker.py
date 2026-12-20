@@ -262,7 +262,12 @@ def main(argv=None):
         cli.error('paper pilot needs a pinned dedicated account ID, an exchange calendar from Alpaca, explicit enable, and a continuous 5-15-second worker')
     if args.every_seconds is not None and args.every_seconds < 5:
         cli.error('interval must be at least five seconds')
-    paper = Paper(key,secret,aid) if (args.check_account or args.pilot_submit or not args.calendar_file) else None
+    try:
+        paper = Paper(key,secret,aid) if (args.check_account or args.pilot_submit or not args.calendar_file) else None
+    except ValueError:
+        print('Alpaca PAPER keys not found. Add ALPACA_PAPER_KEY_ID and ALPACA_PAPER_SECRET to .env, '
+              'then load them with: set -a; source .env; set +a', file=sys.stderr)
+        return 2
     if args.check_account:
         row = paper.account()
         print(json.dumps({'paper_api_reachable':True,'status':row.get('status'),'trading_blocked':row.get('trading_blocked')}))
