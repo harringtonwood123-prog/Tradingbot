@@ -362,6 +362,27 @@ Create an App Key and App Secret in Webull (webull.com, account center, OpenAPI 
 in `.env` as `WEBULL_APP_KEY` and `WEBULL_APP_SECRET`. The first run asks you to approve the login in the
 Webull app. Webull's API has no paper-trading mode, so use dry runs to practise.
 
+## Backtest (historical replay with real quotes)
+
+```
+python -m wickfill backtest examples/backtest_candidates.csv
+```
+
+Takes a CSV of `date,ticker` rows, replays each regular session one closed 15m candle at a time
+(no look-ahead), and when the chart qualifies looks up the real SIP quote at that moment and runs
+the same ask, R:R, progress and size gates as `check`. Exits use 1-minute bars plus real quotes:
+a target only counts if a bid at or above it showed enough size; a stop fills at the first bid at
+or below it with enough size. Anything without quote support is reported as unsupported, not as a
+win or loss. Results go to `data/backtest/trades.csv` and `days.csv`.
+
+- Needs Alpaca keys in `.env`. SIP history is free once it is 15+ minutes old.
+- Filings come from SEC EDGAR as of each day (needs `SEC_USER_AGENT`), or `--filings clear` to assume.
+- Halts are NOT checked historically. Fees are not included.
+- Quote sizes before 2025-11-03 were round lots, so earlier dates cannot pass the size checks.
+- `examples/backtest_candidates.csv` is the calls log: tickers picked by someone else, often after
+  they moved. That list is biased; a fair test needs every ticker your scanner showed, not only winners.
+- A handful of trades proves nothing either way. Treat fewer than a few hundred as anecdotes.
+
 ## Dashboard (local web page)
 
 ```bash

@@ -437,6 +437,58 @@ def cmd_web(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_backtest(args: argparse.Namespace) -> int:
+    from . import backtest as bt
+    from .cli import load_env
+    from .providers.alpaca import AlpacaData
+    from .sessions import Calendar
+
+    cfg = _cfg(args)
+    load_env()
+    pairs = bt.read_list(args.list)
+    if args.ticker:
+        pairs = [(d, s) for d, s in pairs if s in {t.upper() for t in args.ticker}]
+    if not pairs:
+        print("No date,ticker rows found. The file needs a header line: date,ticker")
+        return 2
+    data = AlpacaData(os.environ.get("ALPACA_API_KEY_ID", ""), os.environ.get("ALPACA_API_SECRET_KEY", ""),
+                      feed=args.feed, base_url=cfg.data.alpaca_data_url, trading_url=cfg.data.alpaca_trading_url)
+    first, last = min(d for d, _ in pairs), max(d for d, _ in pairs)
+    try:
+        rows = data.calendar(datetime.combine(first - timedelta(days=14), time(0), UTC),
+                             datetime.combine(last + timedelta(days=1), time(0), UTC))
+        calendar = Calendar.from_alpaca(rows)
+    except Exception as exc:
+        print(f"Could not load the exchange calendar ({type(exc).__name__}: {exc}). Check your Alpaca keys.")
+        return 2
+    if args.filings == "auto":
+        ua = os.environ.get("SEC_USER_AGENT", "")
+        if not ua:
+            print("SEC_USER_AGENT is not set, so filings cannot be checked and every entry would be blocked.\n"
+                  "Add it to .env, or rerun with --filings clear to ASSUME no dilution/reverse split (less strict).")
+            return 2
+        from .providers.edgar import Edgar
+        edgar = Edgar(ua)
+
+        def filings(sym: str, d: date) -> str:
+            try:
+                return bt.filings_as_of(edgar, sym, d, cfg.check.issuance_lookback_days)
+            except Exception:
+                return "unknown"
+    else:
+        def filings(sym: str, d: date) -> str:
+            return "clear"
+    print(f"Backtesting {len(pairs)} ticker-days on the {args.feed.upper()} feed "
+          f"({'filings from SEC EDGAR' if args.filings == 'auto' else 'filings ASSUMED clear'}; halts not checked)...")
+    days = bt.run(pairs, data, calendar, cfg.check, filings,
+                  sizes_in_shares=args.feed == "sip" or cfg.data.iex_quote_size_unit == "shares")
+    print()
+    print(bt.summarize(days))
+    out = bt.write_csv(days, Path(args.out))
+    print(f"\nSaved {out / 'trades.csv'} and {out / 'days.csv'}")
+    return 0
+
+
 def register(sub: Any) -> None:
     p = sub.add_parser("check", help="15m wick-reclaim check for tickers you picked (read-only, logs to the paper ledger)")
     p.add_argument("tickers", nargs="+")
@@ -464,6 +516,17 @@ def register(sub: Any) -> None:
     p.add_argument("--quote-time")
     p.add_argument("--venue")
     p.set_defaults(func=cmd_trade)
+
+    p = sub.add_parser("backtest", help="replay the 15m rules with historical quotes over a date,ticker list")
+    p.add_argument("list", help="CSV with a header line: date,ticker (date as YYYY-MM-DD)")
+    p.add_argument("--config")
+    p.add_argument("--ticker", action="append", help="only this ticker (repeatable)")
+    p.add_argument("--feed", choices=("sip", "iex"), default="sip",
+                   help="sip = all exchanges (free once 15+ minutes old); iex = one venue only")
+    p.add_argument("--filings", choices=("auto", "clear"), default="auto",
+                   help="auto = SEC EDGAR as of each day (needs SEC_USER_AGENT); clear = assume no red flags")
+    p.add_argument("--out", default="data/backtest")
+    p.set_defaults(func=cmd_backtest)
 
     p = sub.add_parser("web", help="open the local dashboard in your browser (this computer only)")
     p.add_argument("--port", type=int, default=8765)

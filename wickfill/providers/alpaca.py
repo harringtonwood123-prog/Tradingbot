@@ -85,3 +85,20 @@ class AlpacaData:
     def asset(self, symbol: str) -> dict[str, Any]:
         """Asset record from the trading API (read-only): exchange, status, tradable."""
         return self._fetch(f"{self._trading}/v2/assets/{symbol}", None, self._headers) or {}
+
+    def quotes(self, symbol: str, start: datetime, end: datetime, limit: int = 1000,
+               sort: str = "asc") -> list[dict[str, Any]]:
+        """Historical quotes [{bid, ask, bid_size, ask_size, ts}] on this feed. On the
+        free plan SIP history is available once it is more than 15 minutes old."""
+        out: list[dict[str, Any]] = []
+        token: str | None = None
+        while True:
+            data = self._fetch(f"{self._base}/v2/stocks/{symbol}/quotes",
+                               {"start": _iso(start), "end": _iso(end), "limit": min(limit - len(out), 10000),
+                                "feed": self.feed, "sort": sort, "page_token": token}, self._headers)
+            for q in data.get("quotes") or []:
+                out.append({"bid": q.get("bp"), "ask": q.get("ap"), "bid_size": q.get("bs"),
+                            "ask_size": q.get("as"), "ts": _parse(q["t"])})
+            token = data.get("next_page_token")
+            if not token or len(out) >= limit:
+                return out

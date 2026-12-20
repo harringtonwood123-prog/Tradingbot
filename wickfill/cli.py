@@ -20,7 +20,7 @@ DISCLAIMER = (
     "Educational tool only. Not financial advice. Nothing here predicts or promises profit. "
     "Check the news and filings before acting."
 )
-_LATER = {"scan": 2, "watch": 2, "backtest": 4}
+_LATER = {"scan": 2, "watch": 2}
 
 
 def load_env(path: str = ".env") -> None:
