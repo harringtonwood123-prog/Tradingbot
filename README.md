@@ -374,5 +374,10 @@ This opens http://127.0.0.1:8765 in your browser. The page only listens on your 
 - **Ledger:** recent checks and modeled paper positions.
 - **Report:** results for each arm of the paper ledger.
 - **Paper worker:** the paper worker's log.
+- **Live:** a watchlist that rechecks itself while the page is open. Quotes refresh every 15 seconds from
+  Alpaca, and candles refresh when a new 15-minute bar closes. A row is highlighted and the browser tab title
+  changes when a verdict changes. Click "mark trading" after you check in Webull that a stock is not halted
+  (this resets each day). You can also paste a Webull quote, which is used for 2 minutes. Open paper positions
+  are graded against the live quote. The ledger only gets a new row when a ticker's state changes.
 
 There is no order button. Press Ctrl+C in the terminal to stop it.

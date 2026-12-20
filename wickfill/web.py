@@ -11,7 +11,7 @@ import html
 import json
 import os
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
@@ -52,17 +52,20 @@ th{color:var(--muted);font-weight:600}.scroll{overflow-x:auto}
 pre{white-space:pre-wrap;font-size:13px;margin:0}
 svg{width:100%;height:auto;display:block}
 .err{color:var(--avoid)}
+tr.chg td{background:var(--wait-bg)}.sm{padding:3px 8px;font-size:12px;font-weight:600;border-radius:5px}
+.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}.ok{background:var(--buy-bg);color:var(--buy)}
+td form{display:inline;margin:0}details{margin-bottom:10px}summary{cursor:pointer;color:var(--accent);font-weight:600;padding:4px 0}
 """
 
 
-def _page(title: str, active: str, body: str) -> bytes:
-    tabs = [("/", "Check"), ("/ledger", "Ledger"), ("/report", "Report"), ("/worker", "Paper worker")]
+def _page(title: str, active: str, body: str, script: str = "", nonce: str = "") -> bytes:
+    tabs = [("/", "Check"), ("/live", "Live"), ("/ledger", "Ledger"), ("/report", "Report"), ("/worker", "Paper worker")]
     nav = "".join(f'<a href="{h}" class="{"on" if h == active else ""}">{n}</a>' for h, n in tabs)
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{E(title)}</title><style>{CSS}</style></head>
 <body><header><b>Wick Fill</b><nav>{nav}</nav></header><main>{body}
 <p class="note">Educational tool only. Not financial advice. Nothing here predicts or promises profit.
-No orders are sent from this page.</p></main></body></html>""".encode()
+No orders are sent from this page.</p></main>{f'<script nonce="{nonce}">{script}</script>' if script else ''}</body></html>""".encode()
 
 
 def chart_svg(bars: list[Bar], tz: ZoneInfo, trigger: float | None, target: float | None, stop: float | None,
@@ -155,6 +158,8 @@ class App:
         self.token = secrets.token_urlsafe(16)
         self._alpaca_factory = alpaca_factory
         self.last: str = ""
+        from .live import LiveWatch
+        self.live = LiveWatch(cfg, lambda c: self.alpaca())
 
     def alpaca(self) -> Any:
         if self._alpaca_factory is not None:
@@ -253,6 +258,110 @@ and levels only. Without a quote, a confirmed halt status and clean filings the 
         self.last = "".join(out) or '<div class="card note">No valid tickers.</div>'
         return self.check_page()
 
+    # ---- live watchlist --------------------------------------------------------
+
+    def live_html(self) -> tuple[str, str]:
+        lw, tz = self.live, self.tz
+        lw.refresh()
+        tok = f'<input type="hidden" name="token" value="{self.token}">'
+        if not lw.rows:
+            return '<div class="card note">Your watchlist is empty. Add tickers from your scanner above.</div>', "Live - Wick Fill"
+        now = lw.clock()
+        body = []
+        for r in lw.rows.values():
+            ev = r.ev
+            q = ev.quote if ev is not None else None
+            age = f" ({(now - q.ts).total_seconds():.0f}s old)" if q and q.ts else ""
+            quote = (f"{q.bid:g} x {q.bid_size:g} / {q.ask:g} x {q.ask_size:g}{age}"
+                     if q and None not in (q.bid, q.ask, q.bid_size, q.ask_size) else "-")
+            last = (f"{ev.last_bar.close:g} @ {(ev.last_bar.ts + timedelta(minutes=15)).astimezone(tz):%H:%M}"
+                    if ev is not None and ev.last_bar else "-")
+            b = ev.arms.get("baseline") if ev is not None else None
+            nxt = "unknown" if r.halt == "trading" else "trading"
+            halt_btn = (f'<form method="post" action="/live/halt">{tok}<input type="hidden" name="symbol" value="{E(r.symbol)}">'
+                        f'<input type="hidden" name="value" value="{nxt}"><button class="sm {"ok" if r.halt == "trading" else "ghost"}" '
+                        f'title="Confirm in Webull that it is not halted">{"trading &#10003;" if r.halt == "trading" else "mark trading"}</button></form>')
+            rm = (f'<form method="post" action="/live/remove">{tok}<input type="hidden" name="symbol" value="{E(r.symbol)}">'
+                  f'<button class="sm ghost" title="Remove">&times;</button></form>')
+            changed = r.changed_at is not None and (now - r.changed_at) < timedelta(minutes=5)
+            verdict = f'<span class="v {r.verdict}">{r.verdict}</span>' if r.verdict else ("error" if r.error else "...")
+            body.append(f'<tr class="{"chg" if changed else ""}"><td><b>{E(r.symbol)}</b></td><td>{verdict}</td>'
+                        f'<td>{E((r.state or "").replace("_", " ").title()) or E(r.error)}</td><td>{last}</td><td>{quote}</td>'
+                        f'<td>{_fmt(ev.trigger if ev else None)}</td><td>{_fmt(ev.target if ev else None)}</td>'
+                        f'<td>{_fmt(ev.stop if ev else None)}</td><td>{_fmt(b.rr if b else None)}</td><td>{halt_btn}</td>'
+                        f'<td>{r.changed_at.astimezone(tz).strftime("%H:%M:%S") if r.changed_at else "-"}</td><td>{rm}</td></tr>')
+        cols = ["Ticker", "Verdict", "State", "Last 15m close", "Bid x size / Ask x size", "Trigger", "Target", "Stop",
+                "R:R at ask", "Halt", "Changed", ""]
+        table = (f'<div class="card"><div class="scroll"><table><tr>{"".join(f"<th>{c}</th>" for c in cols)}</tr>'
+                 f'{"".join(body)}</table></div><p class="note">Highlighted rows changed state in the last 5 minutes. '
+                 'R:R at ask uses the live quote. "Halt" is your own confirmation from Webull and resets each day.</p></div>')
+        cards = []
+        for r in lw.rows.values():
+            if r.ev is None:
+                continue
+            extra = ["live: " + n for n in r.exit_notes]
+            cards.append(f'<details id="d-{E(r.symbol)}"><summary>{E(r.symbol)}: chart and details</summary>'
+                         f'{render_result(r.ev, r.ctx, tz, self.cfg, r.label, extra)}</details>')
+        err = f'<div class="card err">{E(lw.error)}</div>' if lw.error else ""
+        buys = [r.symbol for r in lw.rows.values() if r.verdict == "BUY"]
+        title = f"BUY {' '.join(buys)} - Wick Fill" if buys else f"Live ({len(lw.rows)}) - Wick Fill"
+        return err + table + "".join(cards), title
+
+    def live_page(self, nonce: str) -> bytes:
+        tok = f'<input type="hidden" name="token" value="{self.token}">'
+        opts = "".join(f"<option>{E(s)}</option>" for s in self.live.rows)
+        forms = f"""<div class="card"><form method="post" action="/live/add">{tok}<div class="row">
+<label>Add tickers to watch<input class="t" name="tickers" placeholder="XHG ABCD" required></label><button>Add</button>
+<span class="note" id="upd">loading...</span></div></form>
+<form method="post" action="/live/quote">{tok}<div class="row"><label>Paste a Webull quote for<select name="symbol">{opts}</select></label>
+<label>Bid<input class="n" name="bid" inputmode="decimal"></label><label>Ask<input class="n" name="ask" inputmode="decimal"></label>
+<label>Bid size (shares)<input class="n" name="bid_size" inputmode="numeric"></label><label>Ask size (shares)<input class="n" name="ask_size" inputmode="numeric"></label>
+<button>Use quote</button></div><p class="note">Quotes refresh every {self.live.quote_seconds}s from Alpaca's {E(self.cfg.data.feed.upper())} feed
+(one exchange only). A pasted Webull quote is used instead for {self.cfg.check.quote_max_age_seconds}s.
+Candles refresh when a new 15-minute bar closes. This page only updates while it is open.</p></form></div>"""
+        try:
+            html_, title = self.live_html()
+        except Exception as exc:
+            html_, title = f'<div class="card err">{E(str(exc))}</div>', "Live - Wick Fill"
+        script = ("const upd=()=>document.getElementById('upd');"
+                  "async function tick(){try{const r=await fetch('/api/live',{cache:'no-store'});const j=await r.json();"
+                  "const open=[...document.querySelectorAll('details[open]')].map(d=>d.id);"
+                  "document.getElementById('live').innerHTML=j.html;"
+                  "open.forEach(id=>{const d=document.getElementById(id);if(d)d.open=true});"
+                  "document.title=j.title;upd().textContent='updated '+j.updated;}"
+                  "catch(e){upd().textContent='connection lost: is the terminal window still running?';}}"
+                  f"tick();setInterval(tick,{self.live.quote_seconds * 1000});")
+        return _page(title, "/live", forms + f'<div id="live">{html_}</div>', script, nonce)
+
+    def live_json(self) -> bytes:
+        try:
+            html_, title = self.live_html()
+        except Exception as exc:
+            html_, title = f'<div class="card err">{E(str(exc))}</div>', "Live - Wick Fill"
+        return json.dumps({"html": html_, "title": title,
+                           "updated": self.live.clock().astimezone(self.tz).strftime("%H:%M:%S")}).encode()
+
+    def live_post(self, path: str, f: dict[str, str]) -> None:
+        from .cli import _clean_tickers
+        from .setup15 import Quote
+
+        lw = self.live
+        sym = f.get("symbol", "").upper()
+        if path == "/live/add":
+            lw.add(_clean_tickers(f.get("tickers", "").replace(",", " ").split()))
+        elif path == "/live/remove":
+            lw.remove(sym)
+        elif path == "/live/halt":
+            lw.set_halt(sym, f.get("value", "unknown"))
+        elif path == "/live/quote":
+            def num(k: str) -> float | None:
+                try:
+                    return float(f.get(k, ""))
+                except ValueError:
+                    return None
+            lw.set_quote(sym, Quote(num("bid"), num("ask"), num("bid_size"), num("ask_size"), lw.clock(),
+                                    "Webull (pasted)", "manual"))
+
     def ledger_page(self) -> bytes:
         from .ledger import Ledger
 
@@ -317,12 +426,18 @@ def make_handler(app: App, port: int) -> type[BaseHTTPRequestHandler]:
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
-        def _send(self, body: bytes, code: int = 200) -> None:
+        def _send(self, body: bytes, code: int = 200, nonce: str = "", ctype: str = "text/html; charset=utf-8",
+                  location: str = "") -> None:
             self.send_response(code)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
             self.send_header("X-Frame-Options", "DENY")
-            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'")
+            script = f"; script-src 'nonce-{nonce}'; connect-src 'self'" if nonce else ""
+            self.send_header("Content-Security-Policy",
+                             f"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'{script}")
+            if location:
+                self.send_header("Location", location)
             self.end_headers()
             self.wfile.write(body)
 
@@ -333,19 +448,28 @@ def make_handler(app: App, port: int) -> type[BaseHTTPRequestHandler]:
             if not self._host_ok():
                 return self._send(b"Forbidden", 403)
             path = urlparse(self.path).path
+            if path == "/live":
+                nonce = secrets.token_urlsafe(12)
+                return self._send(app.live_page(nonce), nonce=nonce)
+            if path == "/api/live":
+                return self._send(app.live_json(), ctype="application/json")
             pages = {"/": app.check_page, "/ledger": app.ledger_page, "/report": app.report_page, "/worker": app.worker_page}
             if path not in pages:
                 return self._send(b"Not found", 404)
             self._send(pages[path]())
 
         def do_POST(self) -> None:  # noqa: N802
-            if not self._host_ok() or urlparse(self.path).path != "/check":
+            path = urlparse(self.path).path
+            if not self._host_ok() or path not in ("/check", "/live/add", "/live/remove", "/live/halt", "/live/quote"):
                 return self._send(b"Forbidden", 403)
             length = min(int(self.headers.get("Content-Length") or 0), 20_000)
             form = {k: v[0].strip() for k, v in parse_qs(self.rfile.read(length).decode("utf-8", "replace")).items()}
             if not secrets.compare_digest(form.get("token", ""), app.token):
                 return self._send(b"Forbidden: stale form, reload the page", 403)
-            self._send(app.run_check(form))
+            if path == "/check":
+                return self._send(app.run_check(form))
+            app.live_post(path, form)
+            self._send(b"", 303, location="/live")
 
         def log_message(self, fmt: str, *args: Any) -> None:  # keep the terminal quiet
             pass
