@@ -269,7 +269,11 @@ def main(argv=None):
               'then load them with: set -a; source .env; set +a', file=sys.stderr)
         return 2
     if args.check_account:
-        row = paper.account()
+        try:
+            row = paper.account()
+        except PaperApiError as exc:
+            print(exc, file=sys.stderr)
+            return 2
         print(json.dumps({'paper_api_reachable':True,'status':row.get('status'),'trading_blocked':row.get('trading_blocked')}))
         return 0
     if args.snapshot is None:

@@ -20,9 +20,14 @@ TERMINAL = {'filled', 'canceled', 'expired', 'rejected'}
 
 
 class PaperApiError(Exception):
-    def __init__(self, status=None):
+    def __init__(self, status=None, detail=''):
         self.status = status
-        super().__init__(f'Alpaca PAPER request failed ({status or "connection/response unknown"})')
+        hint = ''
+        if 'CERTIFICATE_VERIFY_FAILED' in detail:
+            hint = ' - on macOS run "Install Certificates.command" in your /Applications/Python 3.x folder'
+        elif status in (401, 403):
+            hint = ' - check the paper key ID and secret in .env (paper keys start with PK)'
+        super().__init__(f'Alpaca PAPER request failed ({status or detail or "connection/response unknown"}){hint}')
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -47,8 +52,10 @@ class Paper:
                 return json.loads(raw) if raw else None
         except HTTPError as exc:
             raise PaperApiError(exc.code) from None
-        except (URLError, OSError, ValueError):
-            raise PaperApiError() from None
+        except URLError as exc:
+            raise PaperApiError(detail=f'{type(exc.reason).__name__}: {exc.reason}'[:200]) from None
+        except (OSError, ValueError) as exc:
+            raise PaperApiError(detail=type(exc).__name__) from None
 
     def account(self, require_match=False):
         row = self._request('GET', '/v2/account')
