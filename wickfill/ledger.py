@@ -35,6 +35,10 @@ CREATE TABLE IF NOT EXISTS legs (
   bid REAL, ask REAL, bid_size REAL, venue TEXT, observed_at TEXT);
 CREATE TABLE IF NOT EXISTS arm_decisions (
   setup_id INTEGER, arm TEXT, first_at TEXT, state TEXT, reasons TEXT, PRIMARY KEY(setup_id, arm));
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY, setup_key TEXT, mode TEXT, symbol TEXT, trade_date TEXT, sent_at TEXT, shares INTEGER,
+  entry REAL, take_profit REAL, stop REAL, risk REAL, client_ids TEXT, status TEXT, response TEXT,
+  UNIQUE(setup_key, mode));
 CREATE TABLE IF NOT EXISTS watch (
   setup_id INTEGER PRIMARY KEY, outcome TEXT, r REAL, at TEXT, graded_at TEXT);
 """
@@ -142,6 +146,25 @@ class Ledger:
     def save_watch(self, setup_id: int, outcome: str, r: float | None, at: datetime | None, graded_at: datetime) -> None:
         self.db.execute("INSERT OR REPLACE INTO watch VALUES(?,?,?,?,?)",
                         (setup_id, outcome, r, _iso(at), _iso(graded_at)))
+        self.db.commit()
+
+    # ---- broker orders (the `trade` command) ---------------------------------
+
+    def order_sent(self, setup_key: str, mode: str) -> bool:
+        return bool(self.rows("SELECT 1 FROM orders WHERE setup_key=? AND mode=?", (setup_key, mode)))
+
+    def day_orders(self, trade_date: str, mode: str) -> list[sqlite3.Row]:
+        return self.rows("SELECT * FROM orders WHERE trade_date=? AND mode=? AND status!='FAILED' ORDER BY id",
+                         (trade_date, mode))
+
+    def save_order(self, setup_key: str, mode: str, symbol: str, trade_date: str, sent_at: datetime, shares: int,
+                   entry: float, take_profit: float, stop: float, risk: float, ids: dict[str, str], status: str,
+                   response: Any) -> None:
+        self.db.execute(
+            "INSERT OR REPLACE INTO orders(setup_key,mode,symbol,trade_date,sent_at,shares,entry,take_profit,stop,risk,"
+            "client_ids,status,response) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (setup_key, mode, symbol, trade_date, _iso(sent_at), shares, entry, take_profit, stop, risk,
+             json.dumps(ids), status, json.dumps(response, default=str)))
         self.db.commit()
 
     def rows(self, sql: str, args: tuple[Any, ...] = ()) -> list[sqlite3.Row]:

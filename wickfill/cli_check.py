@@ -157,6 +157,9 @@ def cmd_check(args: argparse.Namespace) -> int:
         ctx.notes += notes
         print()
         print(format_evaluation(ev, ctx, tz, data_label))
+        from .trading import verdict
+        v, why = verdict(ev, cfg.check)
+        print(f"  VERDICT: {v} - {why}")
         if ledger is not None and ctx.day is not None and ctx.cutoff is not None:
             _, is_new, lnotes = ledger.record_check(ev, now, mode, args.source, data_label,
                                                     ctx.day.day.isoformat(), ctx.cutoff)
@@ -285,6 +288,148 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _audit(event: str, **data: Any) -> None:
+    import json
+
+    Path("data").mkdir(exist_ok=True)
+    row = {"at": datetime.now(UTC).isoformat(), "event": event, **data}
+    with open("data/audit.jsonl", "a") as fh:
+        fh.write(json.dumps(row, default=str) + "\n")
+
+
+def cmd_trade(args: argparse.Namespace) -> int:
+    """Assess one ticker, give a verdict, and (only if everything passes) offer a
+    Webull entry with take profit and stop loss attached."""
+    from .broker_webull import Webull, WebullError
+    from .checkrun import auto_flags, format_evaluation, run_check
+    from .cli import DISCLAIMER
+    from .ledger import Ledger
+    from .providers.edgar import Edgar
+    from .setup15 import Flags
+    from .trading import LIVE_ENV, LIVE_ENV_VALUE, DayState, combo_payload, plan_order, verdict
+
+    cfg = _cfg(args)
+    tcfg = cfg.trading
+    tz = ZoneInfo(cfg.display.local_tz)
+    sym = args.ticker.upper().strip()
+    try:
+        alpaca = _alpaca(cfg)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    live = tcfg.live_enabled and os.environ.get(LIVE_ENV) == LIVE_ENV_VALUE
+    mode = "LIVE" if live else "DRY_RUN"
+    print(DISCLAIMER)
+    print("MODE: LIVE - real orders after you confirm" if live else
+          "MODE: DRY RUN - nothing is sent (live needs trading.live_enabled: true AND "
+          f"{LIVE_ENV}={LIVE_ENV_VALUE})")
+
+    webull = None
+    try:
+        webull = Webull.from_env()
+    except WebullError as exc:
+        if live:
+            print(f"Cannot trade live: {exc}", file=sys.stderr)
+            return 1
+        print(f"note: Webull not connected ({exc}); dry run continues")
+
+    now = datetime.now(UTC)
+    notes: list[str] = []
+    quote = None
+    if args.quote:
+        quote = manual_quote(args, tz, now.astimezone(tz).date())
+    elif webull is not None:
+        try:
+            quote = webull.quote(sym)
+            notes.append("quote from Webull Level 1; check that sizes are shares, not 100-share lots")
+        except Exception as exc:
+            notes.append(f"Webull quote failed ({type(exc).__name__}): no quote, so no entry")
+    edgar = None
+    try:
+        edgar = Edgar(os.environ.get("SEC_USER_AGENT", ""))
+    except ValueError:
+        pass
+    if args.filings == "auto":
+        flags, fnotes = auto_flags(sym, edgar, alpaca, now.date(), cfg.check, args.halt)
+        notes += fnotes
+    else:
+        flags = Flags(halt=args.halt, filings=args.filings)
+    calendar, cal_label = _calendar(alpaca, now)
+    ev, ctx = run_check(sym, now, alpaca, calendar, quote, flags, cfg.check, "regular",
+                        cfg.data.check_bars_delay_minutes)
+    ctx.notes += notes
+    print()
+    print(format_evaluation(ev, ctx, tz, f"Alpaca 15m bars ({alpaca.feed.upper()}); {cal_label}"))
+    v, why = verdict(ev, cfg.check)
+    print(f"\n  VERDICT: {v} - {why}")
+    ledger = Ledger(cfg.ledger_path)
+    if ctx.day is not None and ctx.cutoff is not None:
+        ledger.record_check(ev, now, "prospective", args.source, "Alpaca 15m", ctx.day.day.isoformat(), ctx.cutoff)
+    if v != "BUY" or ctx.day is None or ev.wick is None:
+        return 0
+
+    trade_date = ctx.day.day.isoformat()
+    key = f"{sym}|{trade_date}|{ev.session}|{ev.wick.ts.isoformat()}"
+    todays = ledger.day_orders(trade_date, mode)
+    day = DayState(trades_today=len(todays), risk_committed_today=sum(r["risk"] or 0 for r in todays),
+                   last_trade_risk=todays[-1]["risk"] if todays else None,
+                   symbol_sent_today=any(r["symbol"] == sym for r in todays),
+                   already_sent=ledger.order_sent(key, mode), kill_file=Path("data/KILL_SWITCH").exists())
+    if webull is not None:
+        try:
+            day.broker_position, day.broker_open_order = webull.holds(sym)
+        except Exception as exc:
+            notes.append(f"position check failed ({type(exc).__name__})")
+    elif not live:
+        day.broker_position = day.broker_open_order = False  # dry run without a broker: nothing to check
+    minutes = (ctx.day.reg_close - now).total_seconds() / 60
+    plan = plan_order(ev, key, minutes, day, tcfg)
+    print(f"\n  ORDER PLAN ({mode}): BUY {plan.shares} {sym} limit {plan.entry_limit:.4f} | take profit "
+          f"{plan.take_profit:.4f} | stop loss {plan.stop:.4f}")
+    print(f"  risk ${plan.risk:.2f}  position ${plan.value:.2f}  size set by: {', '.join(plan.capped_by)}")
+    if not plan.ok:
+        for b in plan.blockers:
+            print(f"  BLOCKED: {b}")
+        _audit("blocked", mode=mode, symbol=sym, setup=key, blockers=plan.blockers)
+        return 0
+    orders = combo_payload(plan, tcfg)
+    if not live:
+        ledger.save_order(key, mode, sym, trade_date, now, plan.shares, plan.entry_limit, plan.take_profit,
+                          plan.stop, plan.risk, plan.ids, "DRY_RUN", orders)
+        _audit("dry_run", symbol=sym, setup=key, orders=orders)
+        print("  Dry run: this is the order that WOULD be sent. Nothing was sent.")
+        return 0
+
+    assert webull is not None
+    try:
+        preview = webull.preview(orders)
+    except Exception as exc:
+        print(f"  Webull preview failed ({exc}); nothing sent.")
+        _audit("preview_failed", symbol=sym, setup=key, error=str(exc))
+        return 1
+    print(f"  Webull preview: {preview}")
+    phrase = f"YES {sym} {plan.shares}"
+    try:
+        typed = input(f"  Type '{phrase}' to send this REAL order (anything else cancels): ").strip()
+    except (EOFError, KeyboardInterrupt):
+        typed = ""
+    if typed != phrase:
+        print("  Cancelled. Nothing sent.")
+        _audit("cancelled", symbol=sym, setup=key)
+        return 0
+    try:
+        res = webull.place(orders)
+        status = "SENT"
+    except Exception as exc:
+        res, status = {"error": str(exc)}, "FAILED"
+    ledger.save_order(key, mode, sym, trade_date, datetime.now(UTC), plan.shares, plan.entry_limit,
+                      plan.take_profit, plan.stop, plan.risk, plan.ids, status, res)
+    _audit("order_" + status.lower(), symbol=sym, setup=key, orders=orders, response=res)
+    print(f"  {status}: {res}")
+    print("  Check the order in the Webull app. The stop and take profit are attached to the entry.")
+    return 0 if status == "SENT" else 1
+
+
 def register(sub: Any) -> None:
     p = sub.add_parser("check", help="15m wick-reclaim check for tickers you picked (read-only, logs to the paper ledger)")
     p.add_argument("tickers", nargs="+")
@@ -299,6 +444,19 @@ def register(sub: Any) -> None:
     p.add_argument("--no-ledger", action="store_true", help="print only, do not write the ledger")
     _add_quote_args(p)
     p.set_defaults(func=cmd_check)
+
+    p = sub.add_parser("trade", help="assess one ticker, give a verdict, and offer a Webull order with TP and SL")
+    p.add_argument("ticker")
+    p.add_argument("--config")
+    p.add_argument("--halt", choices=("trading", "halted", "unknown"), default="unknown",
+                   help="confirm in Webull that it is trading (default unknown blocks the order)")
+    p.add_argument("--filings", choices=("auto", "clear", "dilution", "reverse_split", "unknown"), default="auto",
+                   help="auto = check SEC EDGAR + headlines (needs SEC_USER_AGENT)")
+    p.add_argument("--source", default="Webull scanner")
+    p.add_argument("--quote", help='override the Webull quote: "BID ASK BIDSIZE ASKSIZE"')
+    p.add_argument("--quote-time")
+    p.add_argument("--venue")
+    p.set_defaults(func=cmd_trade)
 
     p = sub.add_parser("exit-check", help="grade open provisional paper positions against a fresh quote")
     p.add_argument("--symbol")

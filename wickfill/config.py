@@ -12,6 +12,7 @@ from typing import Any
 import yaml
 
 from .setup15 import CheckConfig
+from .trading import TradingConfig
 
 
 @dataclass
@@ -110,6 +111,7 @@ class Config:
     display: DisplayConfig = field(default_factory=DisplayConfig)
     check: CheckConfig = field(default_factory=CheckConfig)
     fees: FeeConfig = field(default_factory=FeeConfig)
+    trading: TradingConfig = field(default_factory=TradingConfig)
     ledger_path: str = "data/ledger.sqlite"
 
 
@@ -149,6 +151,12 @@ def validate(cfg: Config) -> None:
         raise ValueError("data.feed must be 'iex' or 'sip'")
     if not 0 < cfg.risk.risk_pct <= 0.05:
         raise ValueError("risk.risk_pct must be between 0 and 0.05 (5%)")
+    t = cfg.trading
+    if t.broker != "webull":
+        raise ValueError("trading.broker must be 'webull'")
+    if min(t.max_risk_per_trade, t.max_position_value, t.max_daily_loss) <= 0 or t.max_shares < 1 \
+            or t.max_trades_per_day < 1:
+        raise ValueError("trading limits must all be positive")
     if cfg.risk.equity <= 0:
         raise ValueError("risk.equity must be positive")
     if cfg.risk.buying_power is not None and cfg.risk.buying_power > cfg.risk.equity:

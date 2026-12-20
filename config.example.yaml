@@ -96,4 +96,21 @@ fees:
   taf_per_share: 0.0
   taf_max_per_trade: 0.0
 
+# ---------------------------------------------------------------------------
+# `trade` command (Webull). Without BOTH live_enabled: true AND the environment
+# variable WICKFILL_LIVE_TRADING=I_UNDERSTAND_REAL_MONEY it is a dry run that
+# sends nothing. Live orders still need you to type the confirmation each time.
+trading:
+  broker: "webull"
+  live_enabled: false
+  kill_switch: false            # true (or a file named data/KILL_SWITCH) blocks every order
+  max_risk_per_trade: 30        # dollars from entry to stop, times shares
+  max_position_value: 300       # dollars
+  max_shares: 2000
+  max_trades_per_day: 3
+  max_daily_loss: 60            # total stop risk of today's orders may not exceed this
+  regular_session_only: true
+  combo_trading_session: "N"    # value from Webull's own combo-order example
+  min_minutes_before_close: 15
+
 ledger_path: "data/ledger.sqlite"

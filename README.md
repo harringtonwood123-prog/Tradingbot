@@ -326,3 +326,37 @@ Rules worth knowing:
 Data tip for Alpaca's free plan: set `data.check_bars_feed: "sip"` and `data.check_bars_delay_minutes: 15`
 to get all-exchange 15m bars that are 15 minutes late, instead of IEX-only bars that are current but thin.
 Check that your plan allows this.
+
+## The `trade` command (verdict + Webull order with take profit and stop loss)
+
+```bash
+python -m wickfill trade XHG --halt trading
+```
+
+This runs the same 15m check as `check`, using Webull's Level 1 quote, and prints a verdict:
+**BUY** (every gate passed), **WAIT** (with the level or buy zone to wait for) or **AVOID**.
+On BUY it builds one Webull combo order: a limit buy at the ask, a take-profit limit sell at the
+wick high, and a stop-loss at the stop.
+
+Safety rules (all enforced in code):
+- **Dry run by default.** Real orders need `trading.live_enabled: true` in config.yaml **and**
+  `WICKFILL_LIVE_TRADING=I_UNDERSTAND_REAL_MONEY` in `.env`. Otherwise it prints the order and sends nothing.
+- **You confirm every order** by typing `YES <TICKER> <SHARES>` exactly.
+- Hard limits: max risk per trade, max position value, max shares, max trades a day, and a max daily loss
+  (counted as the total stop risk of today's orders).
+- Kill switch: `trading.kill_switch: true` or a file named `data/KILL_SWITCH` blocks everything.
+- No averaging down: blocked if you already hold the stock, have an open order in it, or traded it today.
+  If the bot cannot confirm this with Webull, it blocks.
+- No size increase: a later trade that day can never risk more than the one before.
+- Stale, crossed or sizeless quotes, an unknown halt status or unchecked filings all block the order.
+- Fixed order ids per setup, so a retry can never send a second order. Every step goes to `data/audit.jsonl`.
+  Keys stay in `.env` and are never logged.
+- Regular session only, and not in the last 15 minutes before the close.
+
+Setup:
+```bash
+pip install -e ".[webull]"
+```
+Create an App Key and App Secret in Webull (webull.com, account center, OpenAPI management) and put them
+in `.env` as `WEBULL_APP_KEY` and `WEBULL_APP_SECRET`. The first run asks you to approve the login in the
+Webull app. Webull's API has no paper-trading mode, so use dry runs to practise.
