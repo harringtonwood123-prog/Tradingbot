@@ -209,6 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=FEED_DIR / "current.json")
     ap.add_argument("--every-seconds", type=int, default=15)
     ap.add_argument("--once", action="store_true")
+    ap.add_argument("--probe", nargs="+", metavar="TICKER", help="print raw latest-quote sizes and exit")
     ap.add_argument("--config")
     args = ap.parse_args(argv)
     if args.every_seconds < 10:
@@ -220,6 +221,16 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1
+    if args.probe:
+        print(f"Raw latest quotes on the {alpaca.feed.upper()} feed. Under ~$250 a size in shares usually looks like "
+              "100, 200, 300; in 100-share lots it looks like 1, 2, 3.")
+        for sym in args.probe:
+            try:
+                q = alpaca.latest_quote(sym.upper())
+                print(f"  {sym.upper():<6} bid {q['bid']} x {q['bid_size']}   ask {q['ask']} x {q['ask_size']}   at {q['ts']}")
+            except Exception as exc:
+                print(f"  {sym.upper():<6} failed: {exc}")
+        return 0
     try:
         edgar = Edgar(os.environ.get("SEC_USER_AGENT", ""))
     except ValueError:

@@ -271,10 +271,15 @@ def main(argv=None):
     if args.check_account:
         try:
             row = paper.account()
+            positions, orders = paper.positions(), paper.open_orders()
         except PaperApiError as exc:
             print(exc, file=sys.stderr)
             return 2
-        print(json.dumps({'paper_api_reachable':True,'status':row.get('status'),'trading_blocked':row.get('trading_blocked')}))
+        print(json.dumps({'paper_api_reachable':True,'status':row.get('status'),'trading_blocked':row.get('trading_blocked'),
+                          'account_id':row.get('id'),'open_positions':len(positions or []),'open_orders':len(orders or [])}))
+        if positions or orders:
+            print('This paper account is not empty. The pilot needs a dedicated, otherwise-empty paper account.',
+                  file=sys.stderr)
         return 0
     if args.snapshot is None:
         cli.error('a separately configured, locally delivered point-in-time input snapshot is required')
