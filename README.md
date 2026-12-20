@@ -14,8 +14,9 @@ strategy. It runs on your laptop.
 | `replay` | Runs a CSV of bars through the strategy engine | built and tested |
 | `scan`, `watch`, `paper`, `report`, `backtest` | Alerts, paper trading, backtesting | not built |
 
-There is **no order placement of any kind** in the code. It does not send alerts or signals;
-it answers when you ask.
+The `check` workflow is read-only. The separate `trade` command has a guarded real-money
+Webull route; do not use it for the paper project. See [Alpaca PAPER worker](examples/PAPER_WORKER.md)
+for the separate shadow comparison and disabled-by-default PAPER pilot.
 
 ## Setup (macOS)
 
@@ -277,8 +278,8 @@ Only official APIs are used. Nothing is scraped. I cannot verify these for your 
 
 ## Safety
 
-Read-only. The Alpaca module only downloads bars and news; no broker connection exists. When one is added it will require a
-config flag, an environment variable and a typed confirmation for every single order.
+The original `assess` and `check` data adapters do not send orders. The separate Webull and Alpaca PAPER paths
+have separate guards. Keep the Alpaca PAPER pilot disabled until the data and paper-account checks in the runbook pass.
 
 ## The `check` workflow (15-minute wick reclaim, read-only paper ledger)
 

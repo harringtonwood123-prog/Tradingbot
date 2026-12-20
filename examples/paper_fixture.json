@@ -1,0 +1,95 @@
+{
+  "published_at": "2026-03-10T14:30:15+00:00",
+  "candidates": [
+    {
+      "symbol": "TEST",
+      "source": "Webull",
+      "exchange": "NASDAQ",
+      "market": "US",
+      "session": "regular",
+      "price": 1.2,
+      "change": 0.2,
+      "volume": 2000001,
+      "event_at": "2026-03-10T14:30:15+00:00",
+      "observed_at": "2026-03-10T14:30:15+00:00"
+    }
+  ],
+  "market": {
+    "TEST": {
+      "bars": [
+        {
+          "symbol": "TEST",
+          "start": "2026-03-09T19:45:00+00:00",
+          "observed_at": "2026-03-09T20:00:00+00:00",
+          "open": 1.0,
+          "high": 1.01,
+          "low": 0.99,
+          "close": 1.0,
+          "volume": 10000
+        },
+        {
+          "symbol": "TEST",
+          "start": "2026-03-10T13:30:00+00:00",
+          "observed_at": "2026-03-10T13:45:00+00:00",
+          "open": 1.05,
+          "high": 1.12,
+          "low": 1.04,
+          "close": 1.1,
+          "volume": 10000
+        },
+        {
+          "symbol": "TEST",
+          "start": "2026-03-10T13:45:00+00:00",
+          "observed_at": "2026-03-10T14:00:00+00:00",
+          "open": 1.2,
+          "high": 1.35,
+          "low": 1.1,
+          "close": 1.15,
+          "volume": 10000
+        },
+        {
+          "symbol": "TEST",
+          "start": "2026-03-10T14:00:00+00:00",
+          "observed_at": "2026-03-10T14:15:00+00:00",
+          "open": 1.15,
+          "high": 1.18,
+          "low": 1.12,
+          "close": 1.14,
+          "volume": 10000
+        },
+        {
+          "symbol": "TEST",
+          "start": "2026-03-10T14:15:00+00:00",
+          "observed_at": "2026-03-10T14:30:00+00:00",
+          "open": 1.14,
+          "high": 1.21,
+          "low": 1.13,
+          "close": 1.2,
+          "volume": 10000
+        }
+      ],
+      "bars_source": "fixture",
+      "quote": {
+        "symbol": "TEST",
+        "event_at": "2026-03-10T14:30:05+00:00",
+        "observed_at": "2026-03-10T14:30:15+00:00",
+        "bid": 1.19,
+        "ask": 1.2,
+        "bid_size": 400,
+        "ask_size": 250,
+        "size_unit": "shares",
+        "venue": "Synthetic EDGX",
+        "source": "fixture",
+        "feed": "fixture"
+      },
+      "status": {
+        "symbol": "TEST",
+        "event_at": "2026-03-10T14:30:05+00:00",
+        "observed_at": "2026-03-10T14:30:15+00:00",
+        "halt": "trading",
+        "filings": "clear",
+        "source": "fixture"
+      }
+    }
+  }
+}
