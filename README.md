@@ -279,3 +279,50 @@ Only official APIs are used. Nothing is scraped. I cannot verify these for your 
 
 Read-only. The Alpaca module only downloads bars and news; no broker connection exists. When one is added it will require a
 config flag, an environment variable and a typed confirmation for every single order.
+
+## The `check` workflow (15-minute wick reclaim, read-only paper ledger)
+
+This follows the build brief. It is a **read-only scanner and paper ledger**: it never connects to a broker
+for orders, never places real or paper orders, and never sends alerts. A "provisional paper entry" is only a
+row in `data/ledger.sqlite`. Missing inputs fail closed.
+
+You pick the tickers yourself (for example from the Webull scanner). Then:
+
+```bash
+python -m wickfill check ABCD --source "Webull scanner"
+```
+
+That gives you the chart state (wick, trigger, target, reclaim, stop, R:R, progress). To be considered for a
+paper entry, it also needs a halt status, a clean filings check and a fresh quote with sizes. Read the quote
+off your broker's screen:
+
+```bash
+python -m wickfill check ABCD --halt trading --quote "1.19 1.20 900 500" --quote-time now --venue "Webull"
+```
+
+The quote is `BID ASK BIDSIZE ASKSIZE`, with sizes in **shares**. If your app shows sizes in 100-share lots,
+multiply by 100. Filings are checked on SEC EDGAR automatically when `SEC_USER_AGENT` is set (424B*,
+8-K item 3.02 means dilution, 8-K item 5.03 or a "reverse split" headline means reverse split). Otherwise
+pass `--filings clear|dilution|reverse_split`.
+
+Later in the day:
+
+```bash
+python -m wickfill exit-check --symbol ABCD --quote "1.36 1.37 500 500" --quote-time now
+python -m wickfill review
+python -m wickfill ledger
+python -m wickfill report
+```
+
+Rules worth knowing:
+- Only closed 15m bars are used, and premarket, regular and after-hours are separate tapes.
+- Holidays and early closes come from Alpaca's calendar. If that is unavailable, the output says so.
+- A stop or target hit between your checks is recorded as unsupported. A later quote never backfills it.
+- With no quote in the last 10 minutes before the close, the cutoff exit is unsupported.
+- Net results stay "unverified" until you fill in `fees:` in config.yaml and set `verified: true`.
+- `--as-of` checks in the past are labelled replay and kept out of results.
+- The report warns loudly until there are 200 to 300 complete modeled round trips.
+
+Data tip for Alpaca's free plan: set `data.check_bars_feed: "sip"` and `data.check_bars_delay_minutes: 15`
+to get all-exchange 15m bars that are 15 minutes late, instead of IEX-only bars that are current but thin.
+Check that your plan allows this.

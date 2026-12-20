@@ -20,7 +20,7 @@ DISCLAIMER = (
     "Educational tool only. Not financial advice. Nothing here predicts or promises profit. "
     "Check the news and filings before acting."
 )
-_LATER = {"scan": 2, "watch": 2, "paper": 3, "report": 3, "backtest": 4}
+_LATER = {"scan": 2, "watch": 2, "backtest": 4}
 
 
 def load_env(path: str = ".env") -> None:
@@ -182,6 +182,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("sample", help="write a synthetic sample CSV to try replay with")
     p.add_argument("out", nargs="?", default="data/sample_5m.csv")
     p.set_defaults(func=_cmd_sample)
+
+    from .cli_check import register
+    register(sub)
 
     for name, phase in _LATER.items():
         p = sub.add_parser(name, help=f"(arrives in Phase {phase})")

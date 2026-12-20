@@ -21,11 +21,13 @@ def _parse(text: str) -> datetime:
 
 class AlpacaData:
     def __init__(self, key_id: str, secret: str, feed: str = "iex",
-                 base_url: str = "https://data.alpaca.markets", fetch: Fetch = get_json) -> None:
+                 base_url: str = "https://data.alpaca.markets", fetch: Fetch = get_json,
+                 trading_url: str = "https://paper-api.alpaca.markets") -> None:
         if not key_id or not secret:
             raise ValueError("Alpaca API keys are missing. Put them in .env (see .env.example).")
         self.feed = feed
         self._base = base_url.rstrip("/")
+        self._trading = trading_url.rstrip("/")
         self._headers = {"APCA-API-KEY-ID": key_id, "APCA-API-SECRET-KEY": secret}
         self._fetch = fetch
 
@@ -65,3 +67,17 @@ class AlpacaData:
                 "created_at": _parse(n["created_at"]) if n.get("created_at") else None,
             })
         return items
+
+    def latest_quote(self, symbol: str) -> dict[str, Any]:
+        """Latest quote on this feed: {bid, ask, bid_size, ask_size, ts, venue}.
+        On the free plan this is IEX only: one venue, not the national best quote."""
+        data = self._fetch(f"{self._base}/v2/stocks/{symbol}/quotes/latest", {"feed": self.feed}, self._headers)
+        q = data.get("quote") or {}
+        return {"bid": q.get("bp"), "ask": q.get("ap"), "bid_size": q.get("bs"), "ask_size": q.get("as"),
+                "ts": _parse(q["t"]) if q.get("t") else None, "venue": f"{self.feed.upper()} ({q.get('bx', '?')}/{q.get('ax', '?')})"}
+
+    def calendar(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
+        """Exchange calendar rows (date, open, close), including holidays and early closes."""
+        data = self._fetch(f"{self._trading}/v2/calendar",
+                           {"start": start.date().isoformat(), "end": end.date().isoformat()}, self._headers)
+        return list(data or [])

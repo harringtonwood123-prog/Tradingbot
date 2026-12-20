@@ -52,6 +52,10 @@ data:
   news_days: 7              # how far back to pull headlines
   filings_days: 180         # how far back to scan SEC filings for risk flags
   stale_after_minutes: 20   # in market hours, data older than this is called stale
+  alpaca_trading_url: "https://paper-api.alpaca.markets"  # read-only use: the exchange calendar (holidays, early closes)
+  # 15m bars for `check`. Free plan tip: "sip" + 15 gives all-exchange bars that are 15 minutes late.
+  check_bars_feed: ""         # "" = same as feed above
+  check_bars_delay_minutes: 0
 
 halal:
   # AAOIFI-style thresholds. Providers and scholars differ; change these to match the standard you follow.
@@ -61,3 +65,35 @@ halal:
 
 display:
   local_tz: "America/Chicago"   # times are shown in US/Eastern and in this zone
+
+# ---------------------------------------------------------------------------
+# `check` workflow: 15-minute closed-bar wick reclaim, read-only, paper ledger.
+check:
+  min_verified_change: 0.15     # last close vs previous regular close (screener % can be stale)
+  min_rr: 1.5                   # baseline arm
+  variant_a_min_rr: 2.0         # Variant A, at the close and at the ask
+  max_progress: 0.60            # (entry - trigger) / (target - trigger)
+  min_stop_pct: 0.02            # stop at least 2% below entry
+  near_miss_min_rr: 1.0         # watch band
+  near_miss_max_progress: 0.80
+  wick_min_ratio: 0.5           # upper wick >= half the candle range
+  wick_min_pct: 0.04            # and >= 4% of the close
+  cash_cap: 300                 # shares = min(floor(cash_cap / ask), floor(risk_cap / (ask - stop)))
+  risk_cap: 30
+  stale_bar_minutes: 30
+  quote_max_age_seconds: 120
+  cutoff_window_minutes: 10     # a quote in the last N minutes before the close supports the cutoff exit
+  issuance_lookback_days: 30
+  require_halt_check: true      # entries need --halt trading
+  require_filing_check: true    # entries need a clear filings check
+
+# Fill from your broker's published fee schedule, then set verified: true.
+fees:
+  verified: false
+  commission_per_order: 0.0
+  per_share: 0.0
+  sec_fee_rate: 0.0
+  taf_per_share: 0.0
+  taf_max_per_trade: 0.0
+
+ledger_path: "data/ledger.sqlite"

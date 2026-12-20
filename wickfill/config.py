@@ -11,6 +11,8 @@ from typing import Any
 
 import yaml
 
+from .setup15 import CheckConfig
+
 
 @dataclass
 class StrategyConfig:
@@ -63,10 +65,16 @@ class RiskConfig:
 class DataConfig:
     feed: str = "iex"  # "iex" (free plan, one exchange only) or "sip" (paid, all exchanges)
     alpaca_data_url: str = "https://data.alpaca.markets"
+    alpaca_trading_url: str = "https://paper-api.alpaca.markets"  # used only for the exchange calendar
     daily_history_days: int = 400  # for daily/weekly wick zones
     news_days: int = 7
     filings_days: int = 180
     stale_after_minutes: int = 20  # during market hours, older data is called stale
+    # 15m bars for the `check` workflow. Alpaca's free plan serves consolidated
+    # (SIP) history only once it is about 15 minutes old: set check_bars_feed: "sip"
+    # and check_bars_delay_minutes: 15 to use it. Leave "" to use `feed`.
+    check_bars_feed: str = ""
+    check_bars_delay_minutes: int = 0
 
 
 @dataclass
@@ -74,6 +82,18 @@ class HalalConfig:
     max_debt_ratio: float = 0.30  # interest-bearing debt / market cap
     max_cash_ratio: float = 0.30  # cash + interest-bearing securities / market cap
     max_impermissible_income: float = 0.05  # interest income / revenue
+
+
+@dataclass
+class FeeConfig:
+    """Fill these from your broker's published fee schedule, then set verified: true.
+    Until then modeled net results are reported as unverified."""
+    verified: bool = False
+    commission_per_order: float = 0.0
+    per_share: float = 0.0  # any per-share fee, e.g. a microcap fee
+    sec_fee_rate: float = 0.0  # dollars per dollar of SELL notional
+    taf_per_share: float = 0.0  # FINRA trading activity fee on sells
+    taf_max_per_trade: float = 0.0  # cap on the TAF per trade (0 = no cap)
 
 
 @dataclass
@@ -88,6 +108,9 @@ class Config:
     data: DataConfig = field(default_factory=DataConfig)
     halal: HalalConfig = field(default_factory=HalalConfig)
     display: DisplayConfig = field(default_factory=DisplayConfig)
+    check: CheckConfig = field(default_factory=CheckConfig)
+    fees: FeeConfig = field(default_factory=FeeConfig)
+    ledger_path: str = "data/ledger.sqlite"
 
 
 def _apply(obj: Any, data: dict[str, Any], path: str) -> None:

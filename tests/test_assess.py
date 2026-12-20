@@ -272,7 +272,7 @@ def test_interactive_mode_assesses_typed_tickers(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("SEC_USER_AGENT", "Test User test@example.com")
     monkeypatch.setattr(alp, "get_json", fetch)
     monkeypatch.setattr(edg, "get_json", fetch)
-    monkeypatch.setattr(alp.AlpacaData.__init__, "__defaults__", ("iex", "https://data.alpaca.markets", fetch))
+    monkeypatch.setattr(alp.AlpacaData.__init__, "__defaults__", ("iex", "https://data.alpaca.markets", fetch, "https://paper-api.alpaca.markets"))
     monkeypatch.setattr(edg.Edgar.__init__, "__defaults__", ("data/cache", fetch))
     typed = iter(["$wdgt, wdgt", "", "q"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(typed))
